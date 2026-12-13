@@ -21,6 +21,8 @@ Les entreprises, leurs membres et leurs rangs sont gérés par un autre composan
 - Java 17
 - Minecraft 1.20.1 avec Forge 47.4.x
 - MariaDB 10.5 ou plus (testé avec 11)
+- [LuckPerms](https://luckperms.net) sur le serveur, avec la **même base LuckPerms** sur tous les serveurs du réseau
+- Le plugin des profils (BB_Persona), qui pose sur le joueur le groupe de son profil actif
 
 ## Installation
 
@@ -46,7 +48,22 @@ Pour lancer un serveur de développement : `./gradlew runServer`.
 
 ## Configuration
 
-Fichier de configuration du mod, créé au premier lancement dans `config/bb_economy.toml` (dossier du serveur). Les valeurs sont lues au démarrage : redémarrer le serveur après une modification.
+Fichier de configuration du mod, créé au premier lancement dans `config/bb_economy.toml` (dossier du serveur). **Aucun redémarrage** n'est nécessaire pour les réglages `economy.*` : le fichier est relu dès qu'il est enregistré. Seuls les réglages `database.*` sont lus au démarrage.
+
+### Réglages communs à tous les serveurs
+
+Un réglage `economy.*` peut aussi être enregistré dans la table `bb_economy_config` : il **passe alors devant le fichier**, pour tous les serveurs qui partagent la base.
+
+| Commande | Effet |
+|---|---|
+| `/bb_economy config list` | Réglages en vigueur et leur origine (base ou fichier) |
+| `/bb_economy config set economy.dailyWithdrawLimit 5000` | Enregistre la valeur en base |
+| `/bb_economy config reset economy.dailyWithdrawLimit` | Revient à la valeur du fichier |
+| `/bb_economy config reload` | Relit la base tout de suite |
+
+Le serveur où la commande est tapée applique la valeur immédiatement, les autres dans les 30 secondes (même délai pour une ligne modifiée à la main dans la table). Changer `economy.defaultCardPin` ne concerne que les nouvelles cartes : les cartes restées sur l'ancien PIN provisoire ne sont plus reconnues comme telles.
+
+### Clés
 
 | Clé | Défaut | Rôle |
 |---|---|---|
@@ -72,22 +89,29 @@ La base est **partagée** avec le plugin des entreprises. Chaque composant poss�
 | `bb_bank_cards` | ce mod | Cartes et PIN hachés |
 | `bb_transactions` | ce mod | Grand livre |
 | `bb_company_accounts` | ce mod | Lien entreprise → compte bancaire |
+| `bb_economy_config` | ce mod | Réglages d'économie communs aux serveurs |
 | `bb_companies`, `bb_company_members`, `bb_ranks`, `bb_professions` | plugin des entreprises | Lues seulement (entreprise, patron via `owner_uuid`, membres) |
 | `bb_shop_offers` | plugin des entreprises (création) | Offres des boutiques automatiques ; **ce mod y lit et y écrit les offres** (commandes `shop`) |
 | `bb_shop_offer_bundles` | ce mod | Taille et prix exact du lot de chaque offre (ex. 32 bois pour 10 bb_euros), lié à l'id de l'offre |
-| `mc_accounts`, `profiles` | mod d'identité | Profil RP actif du joueur ; créées si absentes |
 
 Notes :
 
-- Un compte personnel est rattaché à un **profil** (`profiles.id`). Supprimer un profil supprime en cascade son compte, ses cartes et son solde.
+- Un compte personnel est rattaché à un **profil** : la colonne `owner` contient le numéro du profil, lu dans LuckPerms (voir [Profils](#profils)). Ce mod ne crée ni ne lit aucune table de profils. Supprimer un profil ne supprime pas son compte.
+- Les tables `profiles` et `mc_accounts` créées par une version précédente ne servent plus. La clé étrangère vers `profiles` est retirée au démarrage ; les tables peuvent ensuite être supprimées à la main. **Les comptes personnels créés avant ce changement portent d'anciens numéros : à supprimer avant la mise en service**, sinon un vrai profil de même numéro en hériterait.
 - Une entreprise ne peut pas être supprimée tant qu'elle a un compte bancaire (clé étrangère protégée).
 - Une ancienne table `bb_companies` créée par une version précédente de ce mod est renommée en `bb_companies_legacy` au démarrage, sans rien supprimer. La table `bb_jobs` éventuelle n'est plus utilisée.
+
+## Profils
+
+Quand un profil devient actif, BB_Persona ajoute au joueur le groupe LuckPerms `pf-<16 premiers caractères de l'UUID sans tirets>-<numéro du profil>`. Le mod lit ce groupe en mémoire : le numéro désigne le compte bancaire. Sans groupe (joueur au lobby) il n'y a pas de profil actif ; avec deux groupes de profil du même joueur, le mod n'en retient aucun et l'écrit dans le journal.
+
+Les comptes d'entreprise ne passent pas par les profils : le patron et les membres sont désignés par leur compte Minecraft (tables du plugin des entreprises).
 
 ## Démarrage rapide (administrateur)
 
 Les commandes demandent d'être opérateur (`/op <pseudo>`). L'ordre compte : **sans compte bancaire, un joueur ne peut rien faire** avec l'ATM, le TPE ou les boutiques.
 
-1. **Le joueur doit avoir un profil RP actif** (géré par le mod d'identité, tables `profiles` et `mc_accounts`). Sans profil, la création du compte échoue.
+1. **Le joueur doit être connecté avec un profil RP actif** (voir [Profils](#profils)). Sans profil, la création du compte échoue.
 2. **Créer son compte bancaire** : `/bb_economy bank create <joueur>`.
    Le joueur reçoit sa carte (et un portefeuille selon la config), son compte est crédité du solde de départ, et l'écran de choix du PIN s'ouvre. S'il le ferme sans choisir, il lui est reproposé à sa prochaine connexion.
 3. **Le joueur choisit son PIN** : 4 chiffres, et pas `0000` (c'est le PIN provisoire).
@@ -126,6 +150,7 @@ Toutes demandent la permission de niveau 2. `/bb_economy help` les liste en jeu.
 | `company open_all_accounts` | Ouvre les comptes de toutes les entreprises qui n'en ont pas |
 | `give tpe <entreprise> [joueur]` | Donne un TPE lié à une entreprise |
 | `give shop <entreprise> [joueur]` | Donne un bloc boutique automatique lié à une entreprise |
+| `config list\|reload`, `config set <clé> <valeur>`, `config reset <clé>` | [Réglages communs à tous les serveurs](#réglages-communs-à-tous-les-serveurs) |
 | `shop list <métier>` | Offres du métier (`sell` = le joueur vend à la boutique, `buy` = le joueur lui achète) |
 | `shop set <métier> <sell\|buy> <quantité> <prix> [objet]` | Crée ou met à jour une offre : `<quantité>` objets pour `<prix>`. Objet tenu en main si omis |
 | `shop remove\|enable\|disable <métier> <sell\|buy> [objet]` | Supprime, active ou désactive l'offre (objet tenu en main si omis) |
@@ -209,7 +234,6 @@ Ils couvrent le grand livre (retraits, virements, plafonds, gel, concurrence), l
 ## Limites connues et pistes
 
 - Pas de commande de solde ni d'historique côté joueur (l'ATM affiche le solde).
-- Les messages sont écrits en dur en français ; seul `en_us.json` existe pour les noms d'objets.
 - La colonne `unit_price` des offres est un `FLOAT` côté plugin : ce mod y écrit le prix d'un objet à titre informatif, mais lit le prix exact du lot dans `bb_shop_offer_bundles`.
 - Les boutiques automatiques n'ont pas de stock ni de plafond par joueur ; seul le solde du compte de l'entreprise limite ce qu'elles achètent.
 - Le journal de détail des ventes du plugin (`bb_shop_transactions`) n'est pas relié au grand livre.

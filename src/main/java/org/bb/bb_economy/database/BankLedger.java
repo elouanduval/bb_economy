@@ -132,7 +132,8 @@ public final class BankLedger {
 
     /**
      * Cree le compte personnel et sa carte. Vide si le profil a deja un compte personnel.
-     * Le verrou sur la ligne du profil serialise deux creations simultanees pour le meme profil.
+     * {@code profileId} vient de LuckPerms : il n'y a pas de table des profils a verifier. La cle unique
+     * (owner, account_type) departage deux creations simultanees pour le meme profil.
      */
     public Optional<Created> createPersonalAccount(int profileId, String pinHash, BigDecimal startingBalance, long inGameDay) {
         if (startingBalance == null || startingBalance.signum() < 0 || startingBalance.scale() > 2
@@ -141,15 +142,19 @@ public final class BankLedger {
         }
         BigDecimal initial = startingBalance.setScale(2);
 
-        return inTransaction(conn -> {
-            try (PreparedStatement lock = conn.prepareStatement("SELECT id FROM profiles WHERE id = ? FOR UPDATE")) {
-                lock.setInt(1, profileId);
-                try (ResultSet rs = lock.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new IllegalArgumentException("Profil introuvable : " + profileId);
-                    }
-                }
+        try {
+            return insertPersonalAccount(profileId, pinHash, initial, inGameDay);
+        } catch (BankException e) {
+            // Course perdue : l'autre appelant a cree le compte entre notre lecture et notre insertion.
+            if (isDuplicateKey(e) && findPersonalAccountNumber(profileId).isPresent()) {
+                return Optional.empty();
             }
+            throw e;
+        }
+    }
+
+    private Optional<Created> insertPersonalAccount(int profileId, String pinHash, BigDecimal initial, long inGameDay) {
+        return inTransaction(conn -> {
             if (personalAccountNumber(conn, profileId) != null) {
                 return Optional.<Created>empty();
             }
@@ -240,8 +245,8 @@ public final class BankLedger {
             }
         } catch (BankException e) {
             // Course perdue : l'autre appelant a insere le lien entre notre lecture et notre insertion
-            // (violation de cle primaire, SQLSTATE 23xxx). Toute autre erreur est une vraie panne.
-            if (!(e.getCause() instanceof SQLException sql) || sql.getSQLState() == null || !sql.getSQLState().startsWith("23")) {
+            // (violation de cle primaire). Toute autre erreur est une vraie panne.
+            if (!isDuplicateKey(e)) {
                 throw e;
             }
         }
@@ -762,6 +767,11 @@ public final class BankLedger {
         } catch (SQLException ignored) {
             // la connexion sera fermee ; le serveur SQL annulera la transaction
         }
+    }
+
+    /** Violation d'une contrainte d'integrite (cle en double) : SQLSTATE 23xxx. */
+    private static boolean isDuplicateKey(BankException e) {
+        return e.getCause() instanceof SQLException sql && sql.getSQLState() != null && sql.getSQLState().startsWith("23");
     }
 
     /** Deadlock (1213) ou echec de serialisation : SQLSTATE 40001. */

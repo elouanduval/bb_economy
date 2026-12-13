@@ -26,6 +26,10 @@ class AdminCommandsTreeTest {
 
         Set<String> expected = new TreeSet<>(Set.of(
                 "bb_economy help",
+                "bb_economy config list",
+                "bb_economy config reload",
+                "bb_economy config set <key> <value>",
+                "bb_economy config reset <key>",
                 "bb_economy bank create <player>",
                 "bb_economy bank reissue_card <player>",
                 "bb_economy bank unlock <player>",

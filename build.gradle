@@ -55,6 +55,8 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     minecraftLibrary 'com.zaxxer:HikariCP:5.1.0'
     minecraftLibrary 'org.mariadb.jdbc:mariadb-java-client:3.3.3'
+    // Profils RP : API de LuckPerms, fournie par le serveur (pas embarquee dans le jar).
+    compileOnly 'net.luckperms:api:5.4'
     bundledLibs ('com.zaxxer:HikariCP:5.1.0') {
         exclude group: 'net.java.dev.jna'
         exclude group: 'commons-logging'

@@ -61,3 +61,12 @@ mandatory = true
 versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"
+
+# LuckPerms : profil RP actif des joueurs. Facultatif pour Forge (sur un serveur hybride il peut etre installe comme
+# plugin, et non comme mod), mais sans lui aucun compte personnel n'est utilisable.
+[[dependencies."${mod_id}"]]
+modId = "luckperms"
+mandatory = false
+versionRange = "[5.4,)"
+ordering = "AFTER"
+side = "SERVER"

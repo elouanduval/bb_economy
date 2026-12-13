@@ -19,6 +19,8 @@ import java.util.List;
 public class WalletItem extends Item {
 
     private static final String TAG_STORED_MONEY = "StoredMoney";
+    /** Capacite en vigueur sur le serveur : le client ne connait que son propre fichier de configuration. */
+    private static final String TAG_CAPACITY = "Capacity";
 
     public WalletItem(Properties properties) {
         super(properties);
@@ -32,6 +34,8 @@ public class WalletItem extends Item {
         if (level.isClientSide) {
             return InteractionResultHolder.sidedSuccess(wallet, true);
         }
+
+        wallet.getOrCreateTag().putInt(TAG_CAPACITY, getMaxStoredMoney());
 
         if (player.isShiftKeyDown()) {
             int extracted = withdrawMoney(player, wallet);
@@ -55,7 +59,7 @@ public class WalletItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         super.appendHoverText(stack, level, tooltip, flag);
-        tooltip.add(Component.translatable(Msg.PREFIX + "wallet.tooltip.bills", getStoredMoney(stack), getMaxStoredMoney()).withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable(Msg.PREFIX + "wallet.tooltip.bills", getStoredMoney(stack), displayedCapacity(stack)).withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable(Msg.PREFIX + "wallet.tooltip.store").withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable(Msg.PREFIX + "wallet.tooltip.withdraw").withStyle(ChatFormatting.DARK_GRAY));
     }
@@ -128,6 +132,12 @@ public class WalletItem extends Item {
         }
 
         return moved;
+    }
+
+    private static int displayedCapacity(ItemStack stack) {
+        return stack.hasTag() && stack.getTag() != null && stack.getTag().contains(TAG_CAPACITY)
+                ? stack.getTag().getInt(TAG_CAPACITY)
+                : getMaxStoredMoney();
     }
 
     private static int getMaxStoredMoney() {

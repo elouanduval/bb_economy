@@ -9,6 +9,7 @@ import org.bb.bb_economy.Config;
 import org.bb.bb_economy.Msg;
 import org.bb.bb_economy.init.ModItems;
 import org.bb.bb_economy.item.CardItem;
+import org.bb.bb_economy.profile.LuckPermsProfiles;
 import org.slf4j.Logger;
 
 import java.math.BigDecimal;
@@ -110,18 +111,15 @@ public final class BankManager {
     }
 
     // -------------------------------------------------------------------------
-    // Profil actif (table geree par l'autre mod)
+    // Profil actif (groupe LuckPerms pose par le plugin des profils)
     // -------------------------------------------------------------------------
 
     /**
-     * Retourne l'id du profil actif du joueur, ou -1 s'il n'en a pas.
-     * Version {@code UUID} : c'est celle-ci qui fait l'appel base, appelable depuis un thread d'arriere-plan
-     * (voir {@link DbExecutor}) puisqu'elle ne touche a aucun objet {@link Player}.
+     * Retourne l'id du profil actif du joueur, ou -1 s'il n'en a pas. Lu en memoire dans LuckPerms (voir
+     * {@link LuckPermsProfiles}), appelable depuis un thread d'arriere-plan.
      */
     public static int getActiveProfileId(UUID playerUuid) {
-        return query("SELECT active_profile FROM mc_accounts WHERE uuid = ?",
-                stmt -> stmt.setString(1, playerUuid.toString()),
-                rs -> rs.next() && rs.getObject(1) != null ? rs.getInt(1) : -1);
+        return LuckPermsProfiles.activeProfileId(playerUuid);
     }
 
     public static int getActiveProfileId(Player player) {

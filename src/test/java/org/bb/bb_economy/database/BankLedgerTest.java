@@ -32,13 +32,13 @@ class BankLedgerTest {
 
     private String url;
     private BankLedger ledger;
+    private int nextProfile = 1;
 
     @BeforeEach
     void setUp() throws SQLException {
         url = "jdbc:h2:mem:bank" + DB_COUNTER.incrementAndGet() + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000";
         ledger = new BankLedger(() -> DriverManager.getConnection(url));
         try (Connection conn = DriverManager.getConnection(url); Statement stmt = conn.createStatement()) {
-            stmt.execute("CREATE TABLE profiles (id INT AUTO_INCREMENT PRIMARY KEY)");
             stmt.execute("""
                     CREATE TABLE bb_bank_accounts (
                         account_number VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -46,6 +46,7 @@ class BankLedgerTest {
                         account_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
                         owner INT NULL,
                         frozen BOOLEAN NOT NULL DEFAULT FALSE,
+                        CONSTRAINT uq_owner_type UNIQUE (owner, account_type),
                         CONSTRAINT chk_balance_non_negative CHECK (account_balance >= 0)
                     )""");
             stmt.execute("""
@@ -74,15 +75,9 @@ class BankLedgerTest {
 
     // --- helpers -------------------------------------------------------------
 
-    private int newProfile() throws SQLException {
-        try (Connection conn = DriverManager.getConnection(url);
-             PreparedStatement stmt = conn.prepareStatement("INSERT INTO profiles () VALUES ()", Statement.RETURN_GENERATED_KEYS)) {
-            stmt.executeUpdate();
-            try (ResultSet keys = stmt.getGeneratedKeys()) {
-                keys.next();
-                return keys.getInt(1);
-            }
-        }
+    /** Les profils viennent de LuckPerms : pour le grand livre, ce ne sont que des numeros distincts. */
+    private int newProfile() {
+        return nextProfile++;
     }
 
     /** Cree un profil avec un compte personnel dote de `balance`, retourne le numero de compte. */

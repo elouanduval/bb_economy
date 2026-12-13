@@ -19,9 +19,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import org.bb.bb_economy.Config;
+import org.bb.bb_economy.ConfigSetting;
 import org.bb.bb_economy.Msg;
 import org.bb.bb_economy.database.BankLedger;
 import org.bb.bb_economy.database.BankManager;
+import org.bb.bb_economy.database.ConfigService;
 import org.bb.bb_economy.database.Money;
 import org.bb.bb_economy.database.ShopCatalog;
 import org.bb.bb_economy.database.ShopManager;
@@ -81,6 +84,11 @@ public final class AdminCommands {
             "/bb_economy shop set <metier> <sell|buy> <quantite> <prix> [objet] - Offre : <quantite> objets pour <prix> (objet en main si omis)",
             "/bb_economy shop remove <metier> <sell|buy> [objet] - Supprime l'offre (objet en main si omis)",
             "/bb_economy shop enable|disable <metier> <sell|buy> [objet] - Active ou desactive l'offre (objet en main si omis)",
+            "--- Configuration (commune aux serveurs, sans redemarrage) ---",
+            "/bb_economy config list - Reglages en vigueur et leur origine (base ou fichier)",
+            "/bb_economy config set <cle> <valeur> - Change un reglage pour tous les serveurs (30 s au plus pour les autres)",
+            "/bb_economy config reset <cle> - Revient a la valeur du fichier config/bb_economy.toml",
+            "/bb_economy config reload - Relit la base tout de suite",
             "--- Objets ---",
             "/give <joueur> bb_economy:money <quantite> - Donne des billets",
             "/give <joueur> bb_economy:wallet - Donne un portefeuille",
@@ -131,6 +139,7 @@ public final class AdminCommands {
                         .then(Commands.literal("regive").then(playerArg().executes(ctx ->
                                 regivePlayerCard(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"))))))
                 .then(shopCommands())
+                .then(configCommands())
                 .then(Commands.literal("give")
                         .then(Commands.literal("tpe")
                                 .then(companyArg()
@@ -146,6 +155,98 @@ public final class AdminCommands {
                                         .then(playerArg().executes(ctx -> giveCompanyShop(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "company"),
                                                 EntityArgument.getPlayer(ctx, "player"))))))));
+    }
+
+    /** /bb_economy config ... : reglages d'economie enregistres en base (table bb_economy_config). */
+    private static LiteralArgumentBuilder<CommandSourceStack> configCommands() {
+        return Commands.literal("config")
+                .then(Commands.literal("list").executes(ctx -> configList(ctx.getSource())))
+                .then(Commands.literal("reload").executes(ctx -> configReload(ctx.getSource())))
+                .then(Commands.literal("set").then(keyArg()
+                        .then(Commands.argument("value", StringArgumentType.word()).executes(ctx ->
+                                configSet(ctx.getSource(), StringArgumentType.getString(ctx, "key"),
+                                        StringArgumentType.getString(ctx, "value"))))))
+                .then(Commands.literal("reset").then(keyArg().executes(ctx ->
+                        configReset(ctx.getSource(), StringArgumentType.getString(ctx, "key")))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, ?> keyArg() {
+        return Commands.argument("key", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        Config.SETTINGS.stream().map(ConfigSetting::key), builder));
+    }
+
+    private static int configList(CommandSourceStack source) {
+        try {
+            ConfigService.reload();
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal("Lecture de la base impossible, dernieres valeurs connues : " + e.getMessage()));
+        }
+        source.sendSuccess(() -> Component.literal("Reglages en vigueur (base = bb_economy_config, fichier = config/bb_economy.toml) :"), false);
+        for (ConfigSetting setting : Config.SETTINGS) {
+            String line = " " + setting.key() + " = " + Config.currentValue(setting)
+                    + (Config.isFromDatabase(setting) ? " (base)" : " (fichier)");
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return Config.SETTINGS.size();
+    }
+
+    private static int configReload(CommandSourceStack source) {
+        try {
+            ConfigService.reload();
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal("Relecture impossible : " + e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Reglages relus depuis la base."), true);
+        return 1;
+    }
+
+    private static int configSet(CommandSourceStack source, String key, String raw) {
+        ConfigSetting setting = requireSetting(source, key);
+        if (setting == null) {
+            return 0;
+        }
+        Object value = setting.parse(raw).orElse(null);
+        if (value == null) {
+            source.sendFailure(Component.literal("Valeur invalide pour " + key + " : attendu " + setting.expected() + "."));
+            return 0;
+        }
+        try {
+            ConfigService.set(setting, value);
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal("Enregistrement impossible : " + e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(key + " = " + ConfigSetting.format(value) + " (enregistre en base)."), true);
+        return 1;
+    }
+
+    private static int configReset(CommandSourceStack source, String key) {
+        ConfigSetting setting = requireSetting(source, key);
+        if (setting == null) {
+            return 0;
+        }
+        final boolean removed;
+        try {
+            removed = ConfigService.reset(setting);
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal("Suppression impossible : " + e.getMessage()));
+            return 0;
+        }
+        String current = Config.currentValue(setting);
+        source.sendSuccess(() -> Component.literal(removed
+                ? key + " revient a la valeur du fichier : " + current + "."
+                : key + " n'etait pas enregistre en base (valeur du fichier : " + current + ")."), removed);
+        return 1;
+    }
+
+    private static ConfigSetting requireSetting(CommandSourceStack source, String key) {
+        ConfigSetting setting = Config.setting(key).orElse(null);
+        if (setting == null) {
+            source.sendFailure(Component.literal("Reglage inconnu : " + key + " (voir /bb_economy config list)."));
+        }
+        return setting;
     }
 
     /** /bb_economy shop ... : gestion des offres des boutiques automatiques (table bb_shop_offers). */

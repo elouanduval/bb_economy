@@ -5,8 +5,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -18,6 +20,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.bb.bb_economy.client.ClientSetup;
 import org.bb.bb_economy.command.AdminCommands;
 import org.bb.bb_economy.database.BankManager;
+import org.bb.bb_economy.database.ConfigService;
 import org.bb.bb_economy.database.DatabaseManager;
 import org.bb.bb_economy.database.DbExecutor;
 import org.bb.bb_economy.init.ModBlockEntities;
@@ -27,8 +30,11 @@ import org.bb.bb_economy.init.ModItems;
 import org.bb.bb_economy.init.ModMenus;
 import org.bb.bb_economy.init.ModNetworking;
 import org.bb.bb_economy.network.OpenPinSetupPacket;
+import org.bb.bb_economy.profile.LuckPermsProfiles;
 
 import org.slf4j.Logger;
+
+import java.util.Map;
 
 
 @Mod(BB_Economy.MODID)
@@ -60,10 +66,38 @@ public class BB_Economy {
 
     public static class ForgeEvents {
 
+        /** Relecture de bb_economy_config, pour reprendre les changements faits depuis un autre serveur (30 s). */
+        private static final int CONFIG_REFRESH_TICKS = 20 * 30;
+
+        private int ticksSinceConfigRefresh;
+
         @SubscribeEvent
         public void onServerStarting(ServerStartingEvent event) {
             DatabaseManager.init();
             LOGGER.info("BDD initialisee.");
+            ConfigService.reload();
+        }
+
+        @SubscribeEvent
+        public void onServerStarted(ServerStartedEvent event) {
+            if (!LuckPermsProfiles.isAvailable()) {
+                LOGGER.error("LuckPerms est introuvable : aucun profil actif ne pourra etre lu, les comptes personnels "
+                        + "sont inutilisables.");
+            }
+        }
+
+        @SubscribeEvent
+        public void onServerTick(TickEvent.ServerTickEvent event) {
+            if (event.phase != TickEvent.Phase.END || ++ticksSinceConfigRefresh < CONFIG_REFRESH_TICKS) return;
+            ticksSinceConfigRefresh = 0;
+            DbExecutor.supply(() -> {
+                ConfigService.reload();
+                return null;
+            }).exceptionally(error -> {
+                LOGGER.warn("Relecture de bb_economy_config impossible, reglages precedents conserves : {}",
+                        error.getMessage());
+                return null;
+            });
         }
 
         @SubscribeEvent
@@ -72,6 +106,7 @@ public class BB_Economy {
             // puis on ferme le pool de connexions.
             DbExecutor.shutdown();
             DatabaseManager.close();
+            Config.setDatabaseValues(Map.of());
         }
 
         @SubscribeEvent

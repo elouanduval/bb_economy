@@ -51,47 +51,10 @@ public class DatabaseManager {
     private static void createTables() {
         try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
 
-            // Tables externes (gerees par un autre mod) - creees si absentes uniquement
-            stmt.execute("""
-                CREATE TABLE IF NOT EXISTS mc_accounts (
-                    uuid            VARCHAR(36)  NOT NULL PRIMARY KEY,
-                    username        VARCHAR(16)  NOT NULL,
-                    active_profile  INT          DEFAULT NULL,
-                    created_at      DATETIME     NOT NULL DEFAULT NOW(),
-                    updated_at      DATETIME     NOT NULL DEFAULT NOW() ON UPDATE NOW()
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-            """);
-
-            stmt.execute("""
-                CREATE TABLE IF NOT EXISTS profiles (
-                    id              INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    uuid            VARCHAR(36)  NOT NULL,
-                    firstname       VARCHAR(20)  NOT NULL,
-                    lastname        VARCHAR(20)  NOT NULL,
-                    birth_date      DATE         NOT NULL,
-                    gender          ENUM('male','female','other') NOT NULL,
-                    city            VARCHAR(64)  NOT NULL,
-                    inventory       JSON         DEFAULT NULL,
-                    pos_world       VARCHAR(50)  NOT NULL DEFAULT 'world',
-                    pos_x           DOUBLE       NOT NULL DEFAULT 0,
-                    pos_y           DOUBLE       NOT NULL DEFAULT 64,
-                    pos_z           DOUBLE       NOT NULL DEFAULT 0,
-                    pos_yaw         FLOAT        NOT NULL DEFAULT 0,
-                    pos_pitch       FLOAT        NOT NULL DEFAULT 0,
-                    health          DOUBLE       NOT NULL DEFAULT 20.0,
-                    food_level      INT          NOT NULL DEFAULT 20,
-                    xp              FLOAT        NOT NULL DEFAULT 0,
-                    tamed_entities  JSON         DEFAULT NULL,
-                    life_status     ENUM('alive','dead') NOT NULL DEFAULT 'alive',
-                    active          BOOLEAN      NOT NULL DEFAULT TRUE,
-                    created_at      DATETIME     NOT NULL DEFAULT NOW(),
-                    updated_at      DATETIME     NOT NULL DEFAULT NOW() ON UPDATE NOW(),
-                    CONSTRAINT fk_profile_account FOREIGN KEY (uuid) REFERENCES mc_accounts(uuid)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-            """);
-
-            // owner : profil proprietaire d'un compte PERSONNEL (profiles.id). NULL pour un compte d'entreprise, qui peut
-            // exister sans aucun personnel : son rattachement passe par bb_company_accounts.
+            // owner : numero du profil (celui du groupe LuckPerms pf-...) proprietaire d'un compte PERSONNEL. NULL pour
+            // un compte d'entreprise, qui peut exister sans aucun personnel : son rattachement passe par
+            // bb_company_accounts. Les profils appartiennent au plugin des profils : aucune table ni cle etrangere ici.
+            // La cle unique garantit un seul compte personnel par profil (les NULL des entreprises ne comptent pas).
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS bb_bank_accounts (
                     account_number  VARCHAR(20)   NOT NULL,
@@ -100,9 +63,7 @@ public class DatabaseManager {
                     owner           INT           NULL,
                     frozen          BOOLEAN       NOT NULL DEFAULT FALSE,
                     PRIMARY KEY (account_number),
-                    INDEX idx_owner (owner),
-                    CONSTRAINT fk_account_profile FOREIGN KEY (owner)
-                        REFERENCES profiles (id) ON DELETE CASCADE,
+                    UNIQUE KEY uq_owner_type (owner, account_type),
                     CONSTRAINT chk_balance_non_negative CHECK (account_balance >= 0)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """);
@@ -185,6 +146,16 @@ public class DatabaseManager {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """);
 
+            // Reglages d'economie communs a tous les serveurs : ils remplacent ceux du fichier config/bb_economy.toml.
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS bb_economy_config (
+                    config_key   VARCHAR(64) NOT NULL,
+                    config_value VARCHAR(64) NOT NULL,
+                    updated_at   TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (config_key)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+
             // Les salaires ne sont plus geres par bb_economy (le patron paie a la main). Sur une base creee par une
             // ancienne version, la table bb_jobs existante n'est pas supprimee automatiquement : elle est ignoree.
 
@@ -212,6 +183,16 @@ public class DatabaseManager {
 
         // Gel de compte (administration) : colonne absente des bases creees par une ancienne version.
         runMigration(stmt, "ALTER TABLE bb_bank_accounts ADD COLUMN IF NOT EXISTS frozen BOOLEAN NOT NULL DEFAULT FALSE");
+
+        // Les comptes etaient rattaches a une table profiles creee par ce mod : les numeros viennent desormais de
+        // LuckPerms, la cle etrangere doit disparaitre. Les anciennes tables ne sont pas supprimees.
+        runMigration(stmt, "ALTER TABLE bb_bank_accounts DROP FOREIGN KEY IF EXISTS fk_account_profile");
+        try {
+            stmt.execute("ALTER TABLE bb_bank_accounts ADD UNIQUE KEY IF NOT EXISTS uq_owner_type (owner, account_type)");
+        } catch (SQLException e) {
+            LOGGER.warn("Impossible d'imposer un compte personnel par profil (doublons dans bb_bank_accounts ?) : {}",
+                    e.getMessage());
+        }
 
         renameLegacyCompaniesTable(stmt);
         // Cle etrangere vers la table des entreprises de l'autre mod : echoue (et sera retentee au prochain
