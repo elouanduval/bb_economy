@@ -20,23 +20,35 @@ public final class DbExecutor {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    // 4 threads : le pool HikariCP plafonne deja a 10 connexions, ca suffit largement pour un serveur RP.
-    // Le but n'est pas le parallelisme mais de ne jamais faire attendre le tick sur un aller-retour SQL.
-    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4, runnable -> {
-        Thread thread = new Thread(runnable, "bb-economy-db-worker");
-        thread.setDaemon(true);
-        return thread;
-    });
+    // Cree a la demande et recree apres un arret : en solo, le meme jeu arrete puis relance un serveur integre a
+    // chaque fois qu'on quitte un monde et qu'on en rouvre un.
+    private static ExecutorService executor;
 
     private DbExecutor() {
     }
 
-    public static <T> CompletableFuture<T> supply(Supplier<T> blockingWork) {
-        return CompletableFuture.supplyAsync(blockingWork, EXECUTOR);
+    public static synchronized <T> CompletableFuture<T> supply(Supplier<T> blockingWork) {
+        if (executor == null) {
+            executor = newExecutor();
+        }
+        return CompletableFuture.supplyAsync(blockingWork, executor);
     }
 
-    public static void shutdown() {
-        EXECUTOR.shutdown();
-        LOGGER.info("Pool de threads DB arrete.");
+    public static synchronized void shutdown() {
+        if (executor != null) {
+            executor.shutdown();
+            executor = null;
+            LOGGER.info("Pool de threads DB arrete.");
+        }
+    }
+
+    // 4 threads : le pool HikariCP plafonne deja a 10 connexions, ca suffit largement pour un serveur RP.
+    // Le but n'est pas le parallelisme mais de ne jamais faire attendre le tick sur un aller-retour SQL.
+    private static ExecutorService newExecutor() {
+        return Executors.newFixedThreadPool(4, runnable -> {
+            Thread thread = new Thread(runnable, "bb-economy-db-worker");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 }

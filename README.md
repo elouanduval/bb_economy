@@ -46,6 +46,8 @@ Les entreprises, leurs membres et leurs rangs sont gérés par un autre composan
 
 Pour lancer un serveur de développement : `./gradlew runServer`.
 
+**Test en solo (`./gradlew runClient`)** : LuckPerms ne se charge pas sur un client. En environnement de développement seulement, le mod simule alors le **profil n° 1** pour tous les joueurs (un avertissement le signale dans le journal). Le jar installé sur un serveur ne simule jamais de profil. Pour tester la vraie lecture des groupes, il faut un serveur dédié avec LuckPerms.
+
 ## Configuration
 
 Fichier de configuration du mod, créé au premier lancement dans `config/bb_economy.toml` (dossier du serveur). **Aucun redémarrage** n'est nécessaire pour les réglages `economy.*` : le fichier est relu dès qu'il est enregistré. Seuls les réglages `database.*` sont lus au démarrage.

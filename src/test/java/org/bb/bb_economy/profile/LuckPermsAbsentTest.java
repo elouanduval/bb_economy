@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -15,5 +16,15 @@ class LuckPermsAbsentTest {
     void aMissingLuckPermsIsReportedWithoutCrashing() {
         assertFalse(LuckPermsProfiles.isAvailable());
         assertThrows(BankException.class, () -> LuckPermsProfiles.activeProfileId(UUID.randomUUID()));
+    }
+
+    @Test
+    void aSimulatedProfileReplacesLuckPerms() {
+        try {
+            LuckPermsProfiles.simulateProfile(1);
+            assertEquals(1, LuckPermsProfiles.activeProfileId(UUID.randomUUID()));
+        } finally {
+            LuckPermsProfiles.simulateProfile(0);
+        }
     }
 }

@@ -17,6 +17,7 @@ import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.bb.bb_economy.client.ClientSetup;
 import org.bb.bb_economy.command.AdminCommands;
 import org.bb.bb_economy.database.BankManager;
@@ -68,6 +69,8 @@ public class BB_Economy {
 
         /** Relecture de bb_economy_config, pour reprendre les changements faits depuis un autre serveur (30 s). */
         private static final int CONFIG_REFRESH_TICKS = 20 * 30;
+        /** Numero de profil simule quand LuckPerms manque en developpement. */
+        private static final int DEVELOPMENT_PROFILE = 1;
 
         private int ticksSinceConfigRefresh;
 
@@ -80,9 +83,15 @@ public class BB_Economy {
 
         @SubscribeEvent
         public void onServerStarted(ServerStartedEvent event) {
-            if (!LuckPermsProfiles.isAvailable()) {
+            if (LuckPermsProfiles.isAvailable()) return;
+            if (FMLEnvironment.production) {
                 LOGGER.error("LuckPerms est introuvable : aucun profil actif ne pourra etre lu, les comptes personnels "
                         + "sont inutilisables.");
+            } else {
+                // Lance depuis Gradle (runClient / runServer) : jamais avec le jar installe sur un serveur.
+                LuckPermsProfiles.simulateProfile(DEVELOPMENT_PROFILE);
+                LOGGER.warn("LuckPerms absent (environnement de developpement) : le profil {} est simule pour tous les "
+                        + "joueurs.", DEVELOPMENT_PROFILE);
             }
         }
 

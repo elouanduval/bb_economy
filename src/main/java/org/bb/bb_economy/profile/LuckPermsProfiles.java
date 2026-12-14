@@ -19,7 +19,18 @@ public final class LuckPermsProfiles {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    /** Profil rendu a tous les joueurs pour tester sans LuckPerms ; 0 = aucune simulation. */
+    private static volatile int simulatedProfileId;
+
     private LuckPermsProfiles() {
+    }
+
+    /**
+     * Donne le meme numero de profil a tous les joueurs, sans interroger LuckPerms. Reserve a l'environnement de
+     * developpement : LuckPerms ne se charge pas sur un client (partie solo), aucun compte n'y serait utilisable.
+     */
+    public static void simulateProfile(int profileId) {
+        simulatedProfileId = profileId;
     }
 
     /**
@@ -29,6 +40,9 @@ public final class LuckPermsProfiles {
      * @throws BankException si LuckPerms n'est pas disponible
      */
     public static int activeProfileId(UUID playerUuid) {
+        if (simulatedProfileId > 0) {
+            return simulatedProfileId;
+        }
         List<Integer> ids = ProfileGroups.profileIds(playerUuid, groupNames(playerUuid));
         if (ids.size() > 1) {
             LOGGER.warn("Plusieurs groupes de profil pour {} ({}) : aucun profil retenu.", playerUuid, ids);
